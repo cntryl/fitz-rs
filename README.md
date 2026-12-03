@@ -241,3 +241,5 @@ let tx = client.kv()?.begin(route, TransactionMode::ReadWrite).await?;
 tx.commit(KvDurability::Sync).await?;
 // Stream retains session.commit(StreamCommitMode::Sync).await?.
 ```
+
+See the [workload identity example](examples/workload-identity/README.md) for AWS, Entra, Google Cloud, and Kubernetes.
