@@ -1,8 +1,9 @@
 use azure_core::credentials::TokenCredential;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use cntryl_fitz::{FitzError, Result};
+use google_cloud_auth::credentials::idtoken::IDTokenCredentials;
 use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub async fn aws_token(client: &aws_sdk_sts::Client, audience: &str) -> Result<String> {
     let response = client
@@ -32,47 +33,19 @@ pub async fn azure_token(credential: &dyn TokenCredential, scope: &str) -> Resul
     )
 }
 
-pub fn metadata_client() -> reqwest::Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(5))
-        .build()
-}
-
 #[derive(serde::Deserialize)]
 struct Claims {
     exp: i64,
 }
 
-pub async fn google_token(
-    client: &reqwest::Client,
-    identity_endpoint: &str,
-    audience: &str,
-) -> Result<String> {
+pub async fn google_token(credential: &IDTokenCredentials) -> Result<String> {
     let failure = || FitzError::Connection("Google metadata ID token acquisition failed".into());
-    let response = client
-        .get(identity_endpoint)
-        .header("Metadata-Flavor", "Google")
-        .query(&[("audience", audience)])
-        .send()
-        .await
-        .map_err(|_| failure())?;
-    if !response.status().is_success()
-        || response
-            .headers()
-            .get("Metadata-Flavor")
-            .is_none_or(|header| header != "Google")
-    {
-        return Err(failure());
-    }
-    let text = response.text().await.map_err(|_| failure())?;
-    let token = text.trim();
+    let token = credential.id_token().await.map_err(|_| failure())?;
     // Only read the lifetime here. Fitz verifies the token's signature and claims.
     let payload = token.split('.').nth(1).ok_or_else(failure)?;
     let bytes = URL_SAFE_NO_PAD.decode(payload).map_err(|_| failure())?;
     let claims: Claims = serde_json::from_slice(&bytes).map_err(|_| failure())?;
-    require_fresh(Some(token), Some(claims.exp))
+    require_fresh(Some(&token), Some(claims.exp))
 }
 
 pub async fn projected_token(path: &Path) -> Result<String> {

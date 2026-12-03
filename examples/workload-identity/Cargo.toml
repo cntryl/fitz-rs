@@ -11,7 +11,7 @@ azure_core = "1.2.0-beta.2"
 azure_identity = "1.1.0-beta.2"
 base64 = "0.22"
 cntryl-fitz = { path = "../.." }
-reqwest = { version = "0.13", features = ["query"] }
+google-cloud-auth = { version = "1.19", features = ["idtoken"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["fs", "macros", "rt-multi-thread", "signal"] }

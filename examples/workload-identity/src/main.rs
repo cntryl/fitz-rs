@@ -2,12 +2,10 @@ mod providers;
 
 use azure_identity::{ManagedIdentityCredential, ManagedIdentityCredentialOptions, UserAssignedId};
 use cntryl_fitz::{Client, FitzError, Result};
+use google_cloud_auth::credentials::idtoken::mds;
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
-
-const GOOGLE_IDENTITY_ENDPOINT: &str =
-    "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -83,16 +81,14 @@ async fn run() -> Result<()> {
             })
         }
         "google" => {
-            let audience = required("FITZ_AUDIENCE")?;
-            let metadata = providers::metadata_client().map_err(|_| {
-                FitzError::Connection("Could not initialize metadata client".into())
-            })?;
+            let credential = mds::Builder::new(required("FITZ_AUDIENCE")?)
+                .build()
+                .map_err(|_| {
+                    FitzError::Connection("Could not initialize Google metadata credentials".into())
+                })?;
             Client::builder(endpoint, move || {
-                let metadata = metadata.clone();
-                let audience = audience.clone();
-                async move {
-                    providers::google_token(&metadata, GOOGLE_IDENTITY_ENDPOINT, &audience).await
-                }
+                let credential = credential.clone();
+                async move { providers::google_token(&credential).await }
             })
         }
         "kubernetes" => {
