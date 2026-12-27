@@ -376,82 +376,6 @@ fn decode_scan_response(payload: &[u8]) -> Result<KvScanPage> {
     Ok(KvScanPage { pairs, has_more })
 }
 
-#[cfg(test)]
-mod scan_response_tests {
-    use super::{decode_scan_response, scan_range_is_empty};
-    use crate::FitzError;
-    use crate::codec::PayloadEncoder;
-
-    #[test]
-    fn should_reject_scan_response_without_has_more() {
-        // Arrange
-        let mut encoder = PayloadEncoder::new();
-        encoder.put_u8(0).put_u32(0);
-
-        // Act
-        let result = decode_scan_response(&encoder.finish());
-
-        // Assert
-        assert!(matches!(result, Err(FitzError::Codec(_))));
-    }
-
-    #[test]
-    fn should_reject_scan_response_with_invalid_has_more() {
-        // Arrange
-        let mut encoder = PayloadEncoder::new();
-        encoder.put_u8(0).put_u32(0).put_u8(2);
-
-        // Act
-        let result = decode_scan_response(&encoder.finish());
-
-        // Assert
-        assert!(matches!(result, Err(FitzError::Protocol(_))));
-    }
-
-    #[test]
-    fn should_reject_scan_response_with_trailing_bytes() {
-        // Arrange
-        let mut encoder = PayloadEncoder::new();
-        encoder.put_u8(0).put_u32(0).put_u8(0).put_u8(0xff);
-
-        // Act
-        let result = decode_scan_response(&encoder.finish());
-
-        // Assert
-        assert!(matches!(result, Err(FitzError::Protocol(_))));
-    }
-
-    #[test]
-    fn should_reject_impossible_scan_count_before_allocating() {
-        // Arrange
-        let mut encoder = PayloadEncoder::new();
-        encoder.put_u8(0).put_u32(u32::MAX);
-
-        // Act
-        let result = decode_scan_response(&encoder.finish());
-
-        // Assert
-        assert!(matches!(result, Err(FitzError::Protocol(_))));
-    }
-
-    #[test]
-    fn should_treat_inverted_scan_bounds_as_empty_for_direction() {
-        // Arrange
-        let lower = b"a";
-        let upper = b"z";
-
-        // Act
-        let forward_is_empty = scan_range_is_empty(Some(upper), Some(lower), false);
-        let reverse_is_empty = scan_range_is_empty(Some(lower), Some(upper), true);
-        let valid_reverse_is_empty = scan_range_is_empty(Some(upper), Some(lower), true);
-
-        // Assert
-        assert!(forward_is_empty);
-        assert!(reverse_is_empty);
-        assert!(!valid_reverse_is_empty);
-    }
-}
-
 fn encode_optional_bytes(encoder: &mut PayloadEncoder, value: Option<&[u8]>) {
     if let Some(value) = value {
         encoder.put_u8(1).put_bytes(value);
@@ -542,5 +466,81 @@ fn decode_subscription_id(response: &[u8]) -> Result<u64> {
         status => Err(FitzError::Protocol(format!(
             "KV SUBSCRIBE returned status {status}"
         ))),
+    }
+}
+
+#[cfg(test)]
+mod scan_response_tests {
+    use super::{decode_scan_response, scan_range_is_empty};
+    use crate::FitzError;
+    use crate::codec::PayloadEncoder;
+
+    #[test]
+    fn should_reject_scan_response_without_has_more() {
+        // Arrange
+        let mut encoder = PayloadEncoder::new();
+        encoder.put_u8(0).put_u32(0);
+
+        // Act
+        let result = decode_scan_response(&encoder.finish());
+
+        // Assert
+        assert!(matches!(result, Err(FitzError::Codec(_))));
+    }
+
+    #[test]
+    fn should_reject_scan_response_with_invalid_has_more() {
+        // Arrange
+        let mut encoder = PayloadEncoder::new();
+        encoder.put_u8(0).put_u32(0).put_u8(2);
+
+        // Act
+        let result = decode_scan_response(&encoder.finish());
+
+        // Assert
+        assert!(matches!(result, Err(FitzError::Protocol(_))));
+    }
+
+    #[test]
+    fn should_reject_scan_response_with_trailing_bytes() {
+        // Arrange
+        let mut encoder = PayloadEncoder::new();
+        encoder.put_u8(0).put_u32(0).put_u8(0).put_u8(0xff);
+
+        // Act
+        let result = decode_scan_response(&encoder.finish());
+
+        // Assert
+        assert!(matches!(result, Err(FitzError::Protocol(_))));
+    }
+
+    #[test]
+    fn should_reject_impossible_scan_count_before_allocating() {
+        // Arrange
+        let mut encoder = PayloadEncoder::new();
+        encoder.put_u8(0).put_u32(u32::MAX);
+
+        // Act
+        let result = decode_scan_response(&encoder.finish());
+
+        // Assert
+        assert!(matches!(result, Err(FitzError::Protocol(_))));
+    }
+
+    #[test]
+    fn should_treat_inverted_scan_bounds_as_empty_for_direction() {
+        // Arrange
+        let lower = b"a";
+        let upper = b"z";
+
+        // Act
+        let forward_is_empty = scan_range_is_empty(Some(upper), Some(lower), false);
+        let reverse_is_empty = scan_range_is_empty(Some(lower), Some(upper), true);
+        let valid_reverse_is_empty = scan_range_is_empty(Some(upper), Some(lower), true);
+
+        // Assert
+        assert!(forward_is_empty);
+        assert!(reverse_is_empty);
+        assert!(!valid_reverse_is_empty);
     }
 }
