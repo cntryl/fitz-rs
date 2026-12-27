@@ -9,10 +9,7 @@ pub(super) async fn exercise(connected: &Client, first_route: &str) -> Result<Ve
     let initial = stream
         .read_page("stream://**", 0, 1, StreamReadOptions::default())
         .await?;
-    let mut next = initial
-        .cursor
-        .captured_watermark
-        .expect("global read returns a captured watermark");
+    let mut next = initial.cursor.last_global_offset.map_or(0, |last| last + 1);
     let second_route = first_route.replacen("stream://test-realm/", "stream://other-realm/", 1);
     let discriminator = StreamDiscriminator::from(format!("match-{first_route}"));
     let skipped = StreamDiscriminator::from("skip");
