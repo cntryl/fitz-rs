@@ -185,104 +185,6 @@ impl QueueClient {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn should_not_retry_malformed_enqueue_capacity_response() {
-        // Arrange
-        let response = [1, 0, 0, 15, 165];
-        // Act
-        let retryable = is_retryable_enqueue_rejection(&response);
-        // Assert
-        assert!(!retryable);
-    }
-
-    #[test]
-    fn should_reject_legacy_plain_error_without_inferring_capacity() {
-        // Arrange
-        let message = "x".repeat(4005);
-        let mut encoder = PayloadEncoder::new();
-        encoder.put_u8(1).put_string(&message);
-        // Act
-        let error = decode_queue_plain_ok(&encoder.finish()).unwrap_err();
-        // Assert
-        assert!(matches!(
-            error,
-            FitzError::Protocol(_) | FitzError::Codec(_)
-        ));
-    }
-
-    #[test]
-    fn should_classify_indeterminate_completion_as_terminal() {
-        // Arrange
-        let mut encoder = PayloadEncoder::new();
-        encoder
-            .put_u8(1)
-            .put_u16(4007)
-            .put_u8(7)
-            .put_u8(1)
-            .put_string("outcome unknown");
-        // Act
-        let error = decode_queue_plain_ok(&encoder.finish()).unwrap_err();
-        // Assert
-        assert!(matches!(error, FitzError::DomainWire { code: 4007, .. }));
-        assert!(!error.is_retryable());
-    }
-
-    #[test]
-    fn should_preserve_coded_capacity_rejection_for_completion() {
-        // Arrange
-        let mut encoder = PayloadEncoder::new();
-        encoder
-            .put_u8(1)
-            .put_u16(4005)
-            .put_u8(5)
-            .put_u8(0)
-            .put_string("not accepted");
-        // Act
-        let error = decode_queue_plain_ok(&encoder.finish()).unwrap_err();
-        // Assert
-        assert!(matches!(error, FitzError::DomainWire { code: 4005, .. }));
-    }
-
-    #[test]
-    fn should_encode_enqueue_delay_in_seconds_without_truncation() {
-        // Arrange
-        let route = "queue://realm/area/jobs";
-
-        // Act
-        let payload = QueueClient::encode_enqueue(route, b"body", Some(2));
-
-        // Assert
-        let mut decoder = PayloadDecoder::new(&payload);
-        assert_eq!(decoder.get_string().unwrap(), route);
-        assert_eq!(decoder.get_bytes().unwrap(), b"body");
-        assert_eq!(decoder.get_u8().unwrap(), 1);
-        assert_eq!(decoder.get_u64().unwrap(), 2);
-        assert!(decoder.is_empty());
-    }
-
-    #[test]
-    fn should_decode_length_prefixed_queue_notify_payload() {
-        // Arrange
-        let payload = b"opaque queue state";
-        let mut wire = PayloadEncoder::new();
-        wire.put_string("queue://realm/area/jobs")
-            .put_bytes(payload);
-        let bytes = wire.finish();
-        let mut decoder = PayloadDecoder::new(&bytes);
-
-        // Act
-        let notification = decode_queue_notification(&mut decoder).unwrap();
-
-        // Assert
-        assert_eq!(notification.route, "queue://realm/area/jobs");
-        assert_eq!(notification.payload, payload);
-    }
-}
-
 fn is_retryable_enqueue_rejection(response: &[u8]) -> bool {
     matches!(success_decoder(response, "ENQUEUE"), Err(error) if error.is_retryable())
 }
@@ -517,5 +419,103 @@ impl Drop for CompletionGuard<'_> {
         let _ = self
             .0
             .compare_exchange(1, 0, Ordering::AcqRel, Ordering::Acquire);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn should_not_retry_malformed_enqueue_capacity_response() {
+        // Arrange
+        let response = [1, 0, 0, 15, 165];
+        // Act
+        let retryable = is_retryable_enqueue_rejection(&response);
+        // Assert
+        assert!(!retryable);
+    }
+
+    #[test]
+    fn should_reject_legacy_plain_error_without_inferring_capacity() {
+        // Arrange
+        let message = "x".repeat(4005);
+        let mut encoder = PayloadEncoder::new();
+        encoder.put_u8(1).put_string(&message);
+        // Act
+        let error = decode_queue_plain_ok(&encoder.finish()).unwrap_err();
+        // Assert
+        assert!(matches!(
+            error,
+            FitzError::Protocol(_) | FitzError::Codec(_)
+        ));
+    }
+
+    #[test]
+    fn should_classify_indeterminate_completion_as_terminal() {
+        // Arrange
+        let mut encoder = PayloadEncoder::new();
+        encoder
+            .put_u8(1)
+            .put_u16(4007)
+            .put_u8(7)
+            .put_u8(1)
+            .put_string("outcome unknown");
+        // Act
+        let error = decode_queue_plain_ok(&encoder.finish()).unwrap_err();
+        // Assert
+        assert!(matches!(error, FitzError::DomainWire { code: 4007, .. }));
+        assert!(!error.is_retryable());
+    }
+
+    #[test]
+    fn should_preserve_coded_capacity_rejection_for_completion() {
+        // Arrange
+        let mut encoder = PayloadEncoder::new();
+        encoder
+            .put_u8(1)
+            .put_u16(4005)
+            .put_u8(5)
+            .put_u8(0)
+            .put_string("not accepted");
+        // Act
+        let error = decode_queue_plain_ok(&encoder.finish()).unwrap_err();
+        // Assert
+        assert!(matches!(error, FitzError::DomainWire { code: 4005, .. }));
+    }
+
+    #[test]
+    fn should_encode_enqueue_delay_in_seconds_without_truncation() {
+        // Arrange
+        let route = "queue://realm/area/jobs";
+
+        // Act
+        let payload = QueueClient::encode_enqueue(route, b"body", Some(2));
+
+        // Assert
+        let mut decoder = PayloadDecoder::new(&payload);
+        assert_eq!(decoder.get_string().unwrap(), route);
+        assert_eq!(decoder.get_bytes().unwrap(), b"body");
+        assert_eq!(decoder.get_u8().unwrap(), 1);
+        assert_eq!(decoder.get_u64().unwrap(), 2);
+        assert!(decoder.is_empty());
+    }
+
+    #[test]
+    fn should_decode_length_prefixed_queue_notify_payload() {
+        // Arrange
+        let payload = b"opaque queue state";
+        let mut wire = PayloadEncoder::new();
+        wire.put_string("queue://realm/area/jobs")
+            .put_bytes(payload);
+        let bytes = wire.finish();
+        let mut decoder = PayloadDecoder::new(&bytes);
+
+        // Act
+        let notification = decode_queue_notification(&mut decoder).unwrap();
+
+        // Assert
+        assert_eq!(notification.route, "queue://realm/area/jobs");
+        assert_eq!(notification.payload, payload);
     }
 }

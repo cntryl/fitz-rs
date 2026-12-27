@@ -456,6 +456,53 @@ fn scenario_counts(scenarios: &[ScenarioResult], priority: &str) -> (u32, u32) {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires fitz-auth and fitz-anon from compose.yml"]
+async fn should_match_empty_stream_cursors_across_selectors() {
+    // Arrange
+    let connected = client(Transport::from_env(), AuthMode::from_env());
+    connected.connect().await.unwrap();
+    let stream = connected.stream().unwrap();
+    let spec: serde_json::Value = serde_json::from_str(include_str!(
+        "../docs/clients/spec/stream-read-conformance.json"
+    ))
+    .unwrap();
+    let mut pages = Vec::new();
+
+    // Act
+    for selector in spec["selectors"].as_array().unwrap() {
+        let route = selector["selector"].as_str().unwrap();
+        for case in spec["emptyPages"]["cases"].as_array().unwrap() {
+            if case["axis"] == selector["axis"] {
+                let from = case["fromOffset"].as_u64().unwrap();
+                let page = stream
+                    .read_page(route, from, 0, StreamReadOptions::default())
+                    .await
+                    .unwrap();
+                pages.push((route, case, page));
+            }
+        }
+    }
+    connected.close().await.unwrap();
+
+    // Assert
+    assert_eq!(pages.len(), 20);
+    for (route, case, page) in pages {
+        assert!(page.items.is_empty(), "{route}");
+        let cursor = page.cursor;
+        assert_eq!(
+            cursor.last_resource_offset,
+            case["lastResourceOffset"].as_u64().unwrap_or(0)
+        );
+        assert_eq!(cursor.last_area_offset, case["lastAreaOffset"].as_u64());
+        assert_eq!(cursor.last_realm_offset, case["lastRealmOffset"].as_u64());
+        assert_eq!(cursor.last_global_offset, case["lastGlobalOffset"].as_u64());
+        let continuation = case["axis"] == "global" && cursor.has_more;
+        assert_eq!(cursor.cursor_fingerprint.is_some(), continuation);
+        assert_eq!(cursor.captured_watermark.is_some(), continuation);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires fitz-auth and fitz-anon from compose.yml"]
 async fn should_complete_default_async_conformance_suite() {
     // Arrange
     let transport = Transport::from_env();

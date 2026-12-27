@@ -372,30 +372,34 @@ mod tests {
     #[test]
     fn should_validate_stream_selectors_given_server_grammar() {
         // Arrange
-        let valid = [
-            "stream://realm/area/resource",
-            "stream://realm/area/*",
-            "stream://realm/*/resource",
-            "stream://realm/*/*",
-            "stream://realm/**",
-            "stream://*/area/resource",
-            "stream://*/area/*",
-            "stream://*/*/resource",
-            "stream://*/*/*",
-            "stream://**",
-        ];
-        let invalid = [
-            "stream://realm/area/**",
-            "stream://*/**",
-            "stream://realm/area",
-        ];
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../docs/clients/spec/stream-read-conformance.json"
+        ))
+        .unwrap();
+        let valid = fixture["selectors"].as_array().unwrap();
+        let invalid = fixture["invalidSelectors"].as_array().unwrap();
 
         // Act
-        let valid_results = valid.map(validate_stream_selector);
-        let invalid_results = invalid.map(validate_stream_selector);
+        let scopes = valid
+            .iter()
+            .map(|entry| classify_stream_selector(entry["selector"].as_str().unwrap()).unwrap());
+        let rejected = invalid
+            .iter()
+            .map(|entry| validate_stream_selector(entry.as_str().unwrap()));
 
         // Assert
-        assert!(valid_results.iter().all(Result::is_ok));
-        assert!(invalid_results.iter().all(Result::is_err));
+        assert_eq!(fixture["version"], 2);
+        for (scope, entry) in scopes.zip(valid) {
+            let axis = match scope {
+                StreamSelectorScope::Resource => "resource",
+                StreamSelectorScope::Area => "area",
+                StreamSelectorScope::Realm => "realm",
+                StreamSelectorScope::Global => "global",
+            };
+            assert_eq!(entry["axis"], axis);
+        }
+        assert!(rejected.into_iter().all(|result| result.is_err()));
+        assert!(validate_stream_selector("stream://realm/area/**").is_err());
+        assert!(validate_stream_selector("stream://*/**").is_err());
     }
 }
